@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Buffett-Style Company Checker</title>
+<style>
+  :root {
+    --bg: #f6f6f4;
+    --surface: #ffffff;
+    --text: #191919;
+    --text-2: #666666;
+    --line: #e7e7e7;
+    --axis: #c2c2c2;
+    --accent: #257de0;
+    --good: #0aac23;   --good-wash: #e6f6e8;   --good-ink: #006c10;
+    --ok: #fbb315;     --ok-wash: #fff5dc;     --ok-ink: #7a5200;
+    --bad: #dc3c3d;    --bad-wash: #fcE9e9;    --bad-ink: #a11d1e;
+    --na-wash: #f1f1f1;
+    --radius: 10px;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111111; --surface: #191919; --text: #efefef; --text-2: #9c9c9c;
+      --line: #303030; --axis: #474747; --accent: #338ced;
+      --good-wash: #12301a; --good-ink: #53c556;
+      --ok-wash: #3a2f10;   --ok-ink: #fbc94f;
+      --bad-wash: #3d1a1a;  --bad-ink: #ff8a8a;
+      --na-wash: #242424;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 36px 0 10px; }
+  .sub { color: var(--text-2); margin: 0 0 16px; max-width: 760px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+  button, .btn {
+    font: inherit; font-size: 14px; cursor: pointer; border-radius: 8px;
+    border: 1px solid var(--axis); background: var(--surface); color: var(--text);
+    padding: 7px 12px;
+  }
+  button:hover { border-color: var(--text-2); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; align-items: center; }
+
+  /* Legend */
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; font-size: 14px; color: var(--text-2); }
+  .legend .pill { margin-right: 4px; }
+
+  /* Status pill: colour + icon + word, never colour alone */
+  .pill {
+    display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 600;
+    padding: 2px 8px 2px 4px; border-radius: 999px; white-space: nowrap;
+  }
+  .pill .ic {
+    display: inline-grid; place-items: center; width: 17px; height: 17px; border-radius: 50%;
+    font-size: 11px; font-weight: 800; color: #fff;
+  }
+  .pill.good { background: var(--good-wash); color: var(--good-ink); }
+  .pill.good .ic { background: var(--good); }
+  .pill.ok { background: var(--ok-wash); color: var(--ok-ink); }
+  .pill.ok .ic { background: var(--ok); color: #0b0b0b; }
+  .pill.bad { background: var(--bad-wash); color: var(--bad-ink); }
+  .pill.bad .ic { background: var(--bad); }
+  .pill.na { background: var(--na-wash); color: var(--text-2); }
+  .pill.na .ic { background: var(--axis); }
+
+  /* Summary tiles */
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+  .tile { border-left: 6px solid var(--axis); }
+  .tile.good { border-left-color: var(--good); }
+  .tile.ok { border-left-color: var(--ok); }
+  .tile.bad { border-left-color: var(--bad); }
+  .tile h3 { margin: 0 0 2px; font-size: 17px; }
+  .tile .verdict { font-weight: 600; margin: 6px 0 10px; }
+  .tile .counts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+  .meter { margin: 6px 0; }
+  .meter .lbl { display: flex; justify-content: space-between; font-size: 13px; color: var(--text-2); }
+  .meter .lbl b { color: var(--text); font-variant-numeric: tabular-nums; }
+  .meter .track { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; margin-top: 3px; }
+  .meter .fill { height: 100%; border-radius: 0 4px 4px 0; }
+  .meter .fill.good { background: var(--good); }
+  .meter .fill.ok { background: var(--ok); }
+  .meter .fill.bad { background: var(--bad); }
+  .iv { font-size: 13px; color: var(--text-2); margin-top: 8px; }
+  .iv b { color: var(--text); }
+
+  /* Tables */
+  .scroll { overflow-x: auto; border-radius: var(--radius); border: 1px solid var(--line); background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; min-width: 640px; }
+  th, td { padding: 9px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
+  thead th { font-size: 14px; background: var(--surface); position: sticky; top: 0; z-index: 2; }
+  th:first-child, td:first-child { position: sticky; left: 0; background: var(--surface); z-index: 1; min-width: 230px; max-width: 300px; }
+  thead th:first-child { z-index: 3; }
+  tr.group td { background: var(--bg); font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-2); }
+  tr.group td:first-child { background: var(--bg); }
+  .kpi-name { font-weight: 600; cursor: pointer; display: flex; gap: 6px; align-items: center; }
+  .kpi-name .q { display:inline-grid; place-items:center; width:18px; height:18px; border-radius:50%; border:1px solid var(--axis); font-size:11px; color: var(--text-2); flex: none; }
+  .kpi-rule { font-size: 12.5px; color: var(--text-2); margin-top: 2px; }
+  td.cell { min-width: 150px; }
+  td.cell.good { background: var(--good-wash); }
+  td.cell.ok { background: var(--ok-wash); }
+  td.cell.bad { background: var(--bad-wash); }
+  .val { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; display: block; margin-bottom: 3px; }
+  .note { font-size: 12px; color: var(--text-2); display: block; margin-top: 3px; }
+  .best { font-size: 11.5px; font-weight: 700; color: var(--text); border: 1px solid var(--axis); border-radius: 4px; padding: 0 4px; margin-left: 6px; vertical-align: 2px; }
+  tr.explain td { background: var(--bg); font-size: 14px; color: var(--text); }
+  tr.explain td:first-child { background: var(--bg); }
+  tr.explain .box { max-width: 820px; }
+  tr.explain code { background: var(--surface); border: 1px solid var(--line); padding: 1px 5px; border-radius: 4px; }
+
+  /* Input grid */
+  .inputs td input { width: 100%; min-width: 120px; font: inherit; padding: 6px 8px; border: 1px solid var(--axis); border-radius: 6px; background: var(--surface); color: var(--text); font-variant-numeric: tabular-nums; }
+  .inputs td input:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
+  .inputs .where { font-size: 12px; color: var(--text-2); font-weight: 400; }
+  .inputs thead input { font-weight: 700; }
+  .colhead { display: flex; gap: 6px; align-items: center; }
+  .colhead button { padding: 4px 8px; font-size: 13px; }
+
+  .settings { display: flex; flex-wrap: wrap; gap: 16px; }
+  .settings label { display: flex; flex-direction: column; font-size: 13px; color: var(--text-2); }
+  .settings input { width: 120px; font: inherit; padding: 6px 8px; border: 1px solid var(--axis); border-radius: 6px; background: var(--surface); color: var(--text); margin-top: 3px; }
+
+  #tip {
+    position: fixed; pointer-events: none; z-index: 50; max-width: 320px;
+    background: var(--text); color: var(--surface); padding: 8px 10px; border-radius: 8px;
+    font-size: 13px; line-height: 1.4; opacity: 0; transition: opacity .1s;
+  }
+  .disclaimer { font-size: 13px; color: var(--text-2); margin-top: 32px; }
+  details summary { cursor: pointer; font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Buffett-Style Company Checker</h1>
+  <p class="sub">
+    Compare companies with the rules of thumb Warren Buffett is known for: a <b>durable competitive advantage</b>,
+    <b>little debt</b>, <b>steady earnings</b> and a <b>sensible price</b>.
+    Enter figures from the annual report below. Every number gets a colour and a label, so you can see right away what is good and what is not.
+  </p>
+
+  <div class="card legend" aria-label="Legend">
+    <span><span class="pill good"><span class="ic">✓</span>Good</span> meets Buffett's standard</span>
+    <span><span class="pill ok"><span class="ic">!</span>OK</span> acceptable, look closer</span>
+    <span><span class="pill bad"><span class="ic">✗</span>Weak</span> a warning sign</span>
+    <span><span class="pill na"><span class="ic">–</span>No data</span> not entered</span>
+    <span><span class="best">★ best</span> best value in that row</span>
+  </div>
+
+  <h2>1. Verdict at a glance</h2>
+  <div id="tiles" class="tiles"></div>
+
+  <h2>2. KPI comparison</h2>
+  <p class="sub" style="margin-bottom:8px">Click a KPI name to see what it means and why Buffett cares. Hover over (or tap) a value to see how it was calculated.</p>
+  <div class="scroll"><table id="results"></table></div>
+
+  <h2>3. Enter company data</h2>
+  <p class="sub">
+    Use the <b>same unit</b> for all amounts of a company (e.g. millions). You find the figures in the annual report or on finance sites
+    (income statement, balance sheet, cash flow statement). Leave a field empty if you don't know it. Your data is saved in this browser only.
+  </p>
+  <div class="toolbar">
+    <button class="primary" id="add">+ Add company</button>
+    <button id="examples">Load example companies</button>
+    <button id="export">Export data (JSON)</button>
+    <label class="btn">Import data<input type="file" id="import" accept=".json,application/json" hidden></label>
+    <button id="clear">Remove all</button>
+  </div>
+  <div class="scroll"><table id="inputs" class="inputs"></table></div>
+
+  <h2>4. Valuation settings</h2>
+  <div class="card">
+    <div class="settings">
+      <label>Required return (discount rate) %<input type="number" step="0.5" id="s-rate"></label>
+      <label>Growth if no history given %<input type="number" step="0.5" id="s-defg"></label>
+      <label>Maximum growth assumed %<input type="number" step="0.5" id="s-maxg"></label>
+      <label>Long-term growth after 10 years %<input type="number" step="0.5" id="s-tg"></label>
+    </div>
+    <p class="sub" style="margin:12px 0 0;font-size:13px">
+      The intrinsic value is a simple 10-year discounted cash flow of <i>owner earnings</i> (operating cash flow − capital expenditure).
+      Growth = the company's historical earnings growth (capped at the maximum), or your own estimate if you enter one.
+      Buffett only buys with a <b>margin of safety</b>: price clearly below value.
+    </p>
+  </div>
+
+  <p class="disclaimer">
+    Educational tool, not investment advice. The thresholds are common rules of thumb derived from Buffett's letters and books about his approach
+    (e.g. “Warren Buffett and the Interpretation of Financial Statements”). They fit consumer and industrial businesses best; banks, insurers and
+    very young companies need different measures. The example companies are fictional.
+  </p>
+</div>
+<div id="tip" role="tooltip"></div>
+
+<script>
+/* ---------------- Data model ---------------- */
+const FIELDS = [
+  { key: 'revenue',     label: 'Revenue (sales)',              where: 'Income statement' },
+  { key: 'grossProfit', label: 'Gross profit',                 where: 'Income statement (revenue − cost of goods sold)' },
+  { key: 'sga',         label: 'SG&A expenses',                where: 'Income statement: selling, general & admin.' },
+  { key: 'ebit',        label: 'Operating income (EBIT)',      where: 'Income statement' },
+  { key: 'interest',    label: 'Interest expense',             where: 'Income statement' },
+  { key: 'netIncome',   label: 'Net income (profit)',          where: 'Income statement, last line' },
+  { key: 'equity',      label: "Shareholders' equity",         where: 'Balance sheet' },
+  { key: 'debt',        label: 'Long-term debt',               where: 'Balance sheet' },
+  { key: 'ocf',         label: 'Operating cash flow',          where: 'Cash flow statement' },
+  { key: 'capex',       label: 'Capital expenditure (capex)',  where: 'Cash flow statement (enter as positive number)' },
+  { key: 'marketCap',   label: 'Market capitalisation',        where: 'Share price × number of shares (same unit!)' },
+  { key: 'history',     label: 'Net income history',           where: 'Oldest → newest, e.g. 5 to 10 years, separated by spaces or ;', text: true },
+  { key: 'growth',      label: 'Your growth estimate % (optional)', where: 'Overrides the historical growth for the valuation' },
+];
+
+const GROUPS = {
+  moat:   'Durable competitive advantage (moat)',
+  strength: 'Financial strength',
+  steady: 'Consistent earnings',
+  price:  'Price & valuation',
+};
+
+const pct = v => v.toFixed(1).replace('-0.0', '0.0') + ' %';
+const num = v => fmtBig(v);
+
+/* Each KPI: thresholds `good` and `ok`; `higher` = higher is better. */
+const KPIS = [
+  { id: 'grossMargin', group: 'moat', name: 'Gross margin', higher: true, good: 40, ok: 20, fmt: pct,
+    rule: 'Good ≥ 40 % · OK ≥ 20 %',
+    why: 'A company that keeps a large part of each sale after paying for the product itself has <b>pricing power</b> — customers pay for the brand or the uniqueness. Buffett sees a consistently high gross margin as a sign of a durable competitive advantage.',
+    formula: 'Gross profit ÷ Revenue',
+    calc: c => r(c.grossProfit, c.revenue, 100) },
+  { id: 'netMargin', group: 'moat', name: 'Net profit margin', higher: true, good: 20, ok: 10, fmt: pct,
+    rule: 'Good ≥ 20 % · OK ≥ 10 %',
+    why: 'How much of every euro/dollar of sales ends up as profit for the owners. Companies with a moat regularly keep 20 % or more.',
+    formula: 'Net income ÷ Revenue',
+    calc: c => r(c.netIncome, c.revenue, 100) },
+  { id: 'sga', group: 'moat', name: 'SG&A cost ratio', higher: false, good: 30, ok: 60, fmt: pct,
+    rule: 'Good ≤ 30 % · OK ≤ 60 %',
+    why: 'Selling and overhead costs as a share of gross profit. Businesses without an edge must spend heavily on marketing and sales to keep up. Low is better.',
+    formula: 'SG&A ÷ Gross profit',
+    calc: c => r(c.sga, c.grossProfit, 100, 'Gross profit ≤ 0') },
+  { id: 'roe', group: 'moat', name: 'Return on equity (ROE)', higher: true, good: 15, ok: 10, fmt: pct,
+    rule: 'Good ≥ 15 % · OK ≥ 10 %',
+    why: 'How much profit the company earns on the money its owners have invested. Buffett looks for <b>consistently</b> high ROE (15 %+) — achieved without much debt.',
+    formula: 'Net income ÷ Shareholders\' equity',
+    calc: c => {
+      if (c.equity != null && c.equity <= 0) return { bad: true, text: 'Negative equity' };
+      return r(c.netIncome, c.equity, 100);
+    } },
+
+  { id: 'de', group: 'strength', name: 'Debt-to-equity', higher: false, good: 0.5, ok: 0.8, fmt: v => v.toFixed(2),
+    rule: 'Good ≤ 0.5 · OK ≤ 0.8',
+    why: 'Long-term debt compared with the owners\' money. Great businesses finance themselves from their own profits and rarely need much debt. Debt turns a bad year into a dangerous one.',
+    formula: 'Long-term debt ÷ Shareholders\' equity',
+    calc: c => {
+      if (c.equity != null && c.equity <= 0) return { bad: true, text: 'Negative equity' };
+      return r(c.debt, c.equity, 1);
+    } },
+  { id: 'payoff', group: 'strength', name: 'Years to repay debt', higher: false, good: 3, ok: 5, fmt: v => v.toFixed(1) + ' yrs',
+    rule: 'Good ≤ 3 yrs · OK ≤ 5 yrs',
+    why: 'Could the company pay off all long-term debt from its profits within a few years? Buffett likes companies that could do it in about 3–4 years.',
+    formula: 'Long-term debt ÷ Net income',
+    calc: c => {
+      if (c.debt === 0) return { value: 0 };
+      if (c.debt != null && c.netIncome != null && c.netIncome <= 0) return { bad: true, text: 'No profit to repay debt' };
+      return r(c.debt, c.netIncome, 1);
+    } },
+  { id: 'interest', group: 'strength', name: 'Interest burden', higher: false, good: 15, ok: 30, fmt: pct,
+    rule: 'Good ≤ 15 % · OK ≤ 30 %',
+    why: 'How much of the operating profit is eaten by interest payments. Companies with a moat pay little interest — often almost none.',
+    formula: 'Interest expense ÷ Operating income',
+    calc: c => {
+      if (c.interest === 0) return { value: 0 };
+      if (c.interest != null && c.ebit != null && c.ebit <= 0) return { bad: true, text: 'Operating loss' };
+      return r(c.interest, c.ebit, 100);
+    } },
+  { id: 'capex', group: 'strength', name: 'Capex need', higher: false, good: 25, ok: 50, fmt: pct,
+    rule: 'Good ≤ 25 % · OK ≤ 50 %',
+    why: 'How much of the profit must be reinvested just to keep machines, plants and stores running. Buffett prefers businesses that need little capital, so the profit is truly free for the owners.',
+    formula: 'Capital expenditure ÷ Net income',
+    calc: c => {
+      if (c.capex != null && c.netIncome != null && c.netIncome <= 0) return { bad: true, text: 'No profit' };
+      return r(c.capex, c.netIncome, 100);
+    } },
+
+  { id: 'growth', group: 'steady', name: 'Earnings growth per year', higher: true, good: 8, ok: 3, fmt: pct,
+    rule: 'Good ≥ 8 % · OK ≥ 3 %',
+    why: 'Average yearly growth of net income over the history you entered (CAGR). Buffett wants earnings that grow steadily over the long term.',
+    formula: '(Last ÷ First)^(1 ÷ years) − 1',
+    calc: c => {
+      const h = c.historyArr;
+      if (!h || h.length < 3) return null;
+      const first = h[0], last = h[h.length - 1];
+      if (first <= 0 || last <= 0) return { bad: true, text: 'Loss at start or end' };
+      return { value: (Math.pow(last / first, 1 / (h.length - 1)) - 1) * 100,
+               detail: `${num(first)} → ${num(last)} over ${h.length - 1} years` };
+    } },
+  { id: 'stability', group: 'steady', name: 'Earnings consistency', higher: true, good: 80, ok: 60, fmt: v => v.toFixed(0) + ' % of years up',
+    rule: 'Good ≥ 80 % of years up · any loss = Weak',
+    why: 'Did profit rise year after year, or jump up and down? Buffett avoids companies whose earnings swing wildly — they are hard to predict and often lack a moat. A single loss year is a red flag.',
+    formula: 'Years with higher earnings ÷ all years',
+    calc: c => {
+      const h = c.historyArr;
+      if (!h || h.length < 3) return null;
+      let up = 0;
+      for (let i = 1; i < h.length; i++) if (h[i] > h[i - 1]) up++;
+      const v = up / (h.length - 1) * 100;
+      const losses = h.filter(x => x <= 0).length;
+      if (losses) return { value: v, bad: true, text: `${losses} loss year${losses > 1 ? 's' : ''}` };
+      return { value: v, detail: `${up} of ${h.length - 1} years up` };
+    } },
+
+  { id: 'pe', group: 'price', name: 'Price-to-earnings (P/E)', higher: false, good: 15, ok: 25, fmt: v => v.toFixed(1) + '×',
+    rule: 'Good ≤ 15 · OK ≤ 25',
+    why: 'How many years of current profit you pay for when you buy the whole company. Lower = cheaper. A great business can deserve a higher P/E, but overpaying ruins even a good investment.',
+    formula: 'Market capitalisation ÷ Net income',
+    calc: c => {
+      if (c.marketCap != null && c.netIncome != null && c.netIncome <= 0) return { bad: true, text: 'Company makes a loss' };
+      return r(c.marketCap, c.netIncome, 1);
+    } },
+  { id: 'fcfYield', group: 'price', name: 'Owner-earnings yield', higher: true, good: 6, ok: 4, fmt: pct,
+    rule: 'Good ≥ 6 % · OK ≥ 4 % (compare to bond yields)',
+    why: 'The cash the business produces for its owners each year, as a percentage of the price. Buffett compares this with what a safe government bond pays — the stock should clearly beat it.',
+    formula: '(Operating cash flow − Capex) ÷ Market capitalisation',
+    calc: c => {
+      if (c.ocf == null || c.capex == null || c.marketCap == null || c.marketCap === 0) return null;
+      return { value: (c.ocf - c.capex) / c.marketCap * 100,
+               detail: `(${num(c.ocf)} − ${num(c.capex)}) ÷ ${num(c.marketCap)}` };
+    } },
+  { id: 'mos', group: 'price', name: 'Margin of safety', higher: true, good: 25, ok: 0, fmt: pct,
+    rule: 'Good ≥ 25 % below value · OK ≥ 0 %',
+    why: 'How far the market price is below the estimated intrinsic value. Buffett (and his teacher Ben Graham) only buy when the price is well below value, so that mistakes in the estimate do not hurt. Negative = the price is above the estimated value.',
+    formula: '(Intrinsic value − Market cap) ÷ Intrinsic value',
+    calc: c => {
+      const iv = intrinsicValue(c);
+      if (!iv) return null;
+      if (iv.bad) return { bad: true, text: iv.bad };
+      if (c.marketCap == null) return null;
+      return { value: (iv.value - c.marketCap) / iv.value * 100,
+               detail: `Value ≈ ${num(iv.value)} vs. price ${num(c.marketCap)} (growth ${iv.g.toFixed(1)} %, ${iv.src})` };
+    } },
+];
+
+function r(a, b, mult, zeroText) {
+  if (a == null || b == null) return null;
+  if (b === 0 || (zeroText && b < 0)) return { bad: true, text: zeroText || 'Division by zero' };
+  return { value: a / b * mult, detail: `${num(a)} ÷ ${num(b)}` };
+}
+
+/* ---------------- Valuation ---------------- */
+let settings = { rate: 10, defg: 5, maxg: 12, tg: 3 };
+
+function intrinsicValue(c) {
+  const oe = (c.ocf != null && c.capex != null) ? c.ocf - c.capex : c.netIncome;
+  if (oe == null) return null;
+  if (oe <= 0) return { bad: 'No owner earnings' };
+  let g, src;
+  if (c.growth != null) { g = c.growth; src = 'your estimate'; }
+  else {
+    const h = c.historyArr;
+    if (h && h.length >= 3 && h[0] > 0 && h[h.length - 1] > 0) {
+      g = (Math.pow(h[h.length - 1] / h[0], 1 / (h.length - 1)) - 1) * 100; src = 'historical';
+    } else { g = settings.defg; src = 'default'; }
+    g = Math.max(0, Math.min(g, settings.maxg));
+  }
+  const rr = settings.rate / 100, gg = g / 100, tg = Math.min(settings.tg / 100, rr - 0.01);
+  let v = 0, cf = oe;
+  for (let t = 1; t <= 10; t++) { cf *= 1 + gg; v += cf / Math.pow(1 + rr, t); }
+  v += cf * (1 + tg) / (rr - tg) / Math.pow(1 + rr, 10);
+  return { value: v, g, src };
+}
+
+/* ---------------- Scoring ---------------- */
+function status(k, res) {
+  if (!res) return 'na';
+  if (res.bad) return 'bad';
+  const v = res.value;
+  if (v == null || !isFinite(v)) return 'na';
+  if (k.higher) return v >= k.good ? 'good' : v >= k.ok ? 'ok' : 'bad';
+  return v <= k.good ? 'good' : v <= k.ok ? 'ok' : 'bad';
+}
+const PTS = { good: 2, ok: 1, bad: 0 };
+
+function evaluate(c) {
+  const out = {};
+  for (const k of KPIS) {
+    const res = k.calc(c);
+    out[k.id] = { res, st: status(k, res) };
+  }
+  const score = groups => {
+    let p = 0, n = 0;
+    for (const k of KPIS) if (groups.includes(k.group)) {
+      const st = out[k.id].st;
+      if (st !== 'na') { p += PTS[st]; n++; }
+    }
+    return n ? p / (2 * n) * 100 : null;
+  };
+  out.quality = score(['moat', 'strength', 'steady']);
+  out.price = score(['price']);
+  return out;
+}
+
+function verdict(q, p) {
+  if (q == null) return { st: 'na', text: 'Enter data to get a verdict' };
+  if (q >= 70) {
+    if (p == null) return { st: 'good', text: 'Great business — add price data to judge the price' };
+    if (p >= 60) return { st: 'good', text: 'Wonderful company at a fair price — Buffett\'s favourite kind' };
+    return { st: 'ok', text: 'Great business, but the price is high — wait for a better price' };
+  }
+  if (q >= 45) {
+    if (p != null && p >= 60) return { st: 'ok', text: 'Fair business at a good price — Buffett prefers great businesses' };
+    return { st: 'ok', text: 'Average business without a clear edge — look closer' };
+  }
+  if (p != null && p >= 60) return { st: 'bad', text: 'Cheap, but a weak business (“cigar butt”) — Buffett avoids these today' };
+  return { st: 'bad', text: 'Weak business — Buffett would likely pass' };
+}
+
+/* ---------------- State ---------------- */
+const STORE = 'buffett-checker-v1';
+let companies = [];
+
+const EXAMPLES = [
+  { name: 'Example: Cozy Brands', revenue: 12000, grossProfit: 5400, sga: 1500, ebit: 3300, interest: 150, netIncome: 2400,
+    equity: 12000, debt: 4000, ocf: 3000, capex: 500, marketCap: 32000, history: '1500 1600 1700 1750 1900 1850 2050 2150 2300 2400', growth: null },
+  { name: 'Example: Steady Soda', revenue: 40000, grossProfit: 24400, sga: 6800, ebit: 11500, interest: 900, netIncome: 9000,
+    equity: 26000, debt: 18000, ocf: 11500, capex: 1900, marketCap: 230000, history: '6100 6400 6900 6600 7200 7600 8000 8300 8700 9000', growth: null },
+  { name: 'Example: Rusty Steel', revenue: 30000, grossProfit: 4500, sga: 2200, ebit: 1600, interest: 700, netIncome: 600,
+    equity: 9000, debt: 11000, ocf: 2800, capex: 2400, marketCap: 6000, history: '900 -400 300 1200 -800 200 1100 500 -100 600', growth: null },
+];
+
+function blank(n) {
+  const c = { name: `Company ${n}` };
+  for (const f of FIELDS) c[f.key] = f.text ? '' : null;
+  return c;
+}
+
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem(STORE));
+    if (s && Array.isArray(s.companies)) { companies = s.companies; Object.assign(settings, s.settings || {}); return; }
+  } catch (e) {}
+  companies = structuredClone(EXAMPLES);
+}
+function save() {
+  try { localStorage.setItem(STORE, JSON.stringify({ companies, settings })); } catch (e) {}
+}
+
+function parseHistory(s) {
+  if (!s) return null;
+  s = String(s).trim();
+  let parts;
+  if (/[;\s]/.test(s)) parts = s.split(/[;\s]+/).map(x => x.replace(',', '.'));  // commas are decimals
+  else parts = s.split(',');
+  const arr = parts.map(x => parseFloat(x)).filter(x => isFinite(x));
+  return arr.length ? arr : null;
+}
+function prepared(c) { return { ...c, historyArr: parseHistory(c.history) }; }
+
+/* ---------------- Formatting ---------------- */
+function fmtBig(v) {
+  if (v == null || !isFinite(v)) return '–';
+  const a = Math.abs(v);
+  const opts = { maximumFractionDigits: a >= 100 ? 0 : a >= 10 ? 1 : 2 };
+  return v.toLocaleString(undefined, opts);
+}
+const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+const PILL = {
+  good: '<span class="pill good"><span class="ic">✓</span>Good</span>',
+  ok:   '<span class="pill ok"><span class="ic">!</span>OK</span>',
+  bad:  '<span class="pill bad"><span class="ic">✗</span>Weak</span>',
+  na:   '<span class="pill na"><span class="ic">–</span>No data</span>',
+};
+const scoreSt = v => v == null ? 'na' : v >= 70 ? 'good' : v >= 45 ? 'ok' : 'bad';
+
+/* ---------------- Rendering ---------------- */
+const openExplain = new Set();
+
+function render() {
+  const data = companies.map(prepared);
+  const evals = data.map(evaluate);
+  renderTiles(data, evals);
+  renderResults(data, evals);
+}
+
+function renderTiles(data, evals) {
+  const el = document.getElementById('tiles');
+  if (!data.length) { el.innerHTML = '<div class="card">No companies yet — add one below or load the examples.</div>'; return; }
+  el.innerHTML = data.map((c, i) => {
+    const e = evals[i], v = verdict(e.quality, e.price);
+    const cnt = { good: 0, ok: 0, bad: 0, na: 0 };
+    KPIS.forEach(k => cnt[e[k.id].st]++);
+    const iv = intrinsicValue(c);
+    const meter = (label, val) => `
+      <div class="meter">
+        <div class="lbl"><span>${label}</span><b>${val == null ? '–' : Math.round(val) + ' / 100'}</b></div>
+        <div class="track"><div class="fill ${scoreSt(val)}" style="width:${val ?? 0}%"></div></div>
+      </div>`;
+    return `<div class="card tile ${v.st}">
+      <h3>${esc(c.name)}</h3>
+      ${PILL[v.st].replace(/Good|OK|Weak|No data/, { good: 'Buy-worthy', ok: 'Mixed', bad: 'Pass', na: 'No data' }[v.st])}
+      <div class="verdict">${v.text}</div>
+      ${meter('Business quality', e.quality)}
+      ${meter('Price attractiveness', e.price)}
+      <div class="counts">
+        <span class="pill good"><span class="ic">✓</span>${cnt.good}</span>
+        <span class="pill ok"><span class="ic">!</span>${cnt.ok}</span>
+        <span class="pill bad"><span class="ic">✗</span>${cnt.bad}</span>
+        ${cnt.na ? `<span class="pill na"><span class="ic">–</span>${cnt.na}</span>` : ''}
+      </div>
+      ${iv && !iv.bad && c.marketCap != null ? `<div class="iv">Estimated value <b>${fmtBig(iv.value)}</b> vs. market price <b>${fmtBig(c.marketCap)}</b></div>` : ''}
+    </div>`;
+  }).join('');
+}
+
+function renderResults(data, evals) {
+  const t = document.getElementById('results');
+  let h = '<thead><tr><th>KPI</th>' + data.map(c => `<th>${esc(c.name)}</th>`).join('') + '</tr></thead><tbody>';
+  let lastGroup = null;
+  for (const k of KPIS) {
+    if (k.group !== lastGroup) {
+      lastGroup = k.group;
+      h += `<tr class="group"><td>${GROUPS[k.group]}</td>${data.map(() => '<td></td>').join('')}</tr>`;
+    }
+    // best value in row (only for clean numeric results, ≥ 2 companies)
+    let best = -1;
+    if (data.length > 1) {
+      let bv = null;
+      evals.forEach((e, i) => {
+        const r = e[k.id].res;
+        if (!r || r.bad || r.value == null || !isFinite(r.value)) return;
+        if (bv == null || (k.higher ? r.value > bv : r.value < bv)) { bv = r.value; best = i; }
+      });
+    }
+    h += `<tr><td><div class="kpi-name" data-kpi="${k.id}" tabindex="0" role="button" aria-expanded="${openExplain.has(k.id)}"><span class="q">?</span>${k.name}</div><div class="kpi-rule">${k.rule}</div></td>`;
+    evals.forEach((e, i) => {
+      const { res, st } = e[k.id];
+      const val = res && res.value != null && isFinite(res.value) ? k.fmt(res.value) : (res && res.bad ? '' : '–');
+      const tip = `${k.formula}${res && res.detail ? '<br><b>' + esc(res.detail) + '</b>' : ''}<br>${k.rule}`;
+      h += `<td class="cell ${st}" data-tip="${esc(tip)}" tabindex="0">
+        ${val ? `<span class="val">${val}${i === best ? '<span class="best">★ best</span>' : ''}</span>` : ''}
+        ${PILL[st]}
+        ${res && res.text ? `<span class="note">${esc(res.text)}</span>` : ''}
+      </td>`;
+    });
+    h += '</tr>';
+    if (openExplain.has(k.id)) {
+      h += `<tr class="explain"><td colspan="${data.length + 1}"><div class="box">
+        <b>Why it matters:</b> ${k.why}<br>
+        <b>Formula:</b> <code>${k.formula}</code> &nbsp; <b>Rule of thumb:</b> ${k.rule}
+      </div></td></tr>`;
+    }
+  }
+  t.innerHTML = h + '</tbody>';
+}
+
+function renderInputs() {
+  const t = document.getElementById('inputs');
+  if (!companies.length) { t.innerHTML = '<tbody><tr><td>No companies yet.</td></tr></tbody>'; return; }
+  let h = '<thead><tr><th>Figure</th>' + companies.map((c, i) => `
+    <th><div class="colhead">
+      <input data-i="${i}" data-k="name" value="${esc(c.name)}" aria-label="Company name">
+      <button data-remove="${i}" title="Remove company" aria-label="Remove ${esc(c.name)}">✕</button>
+    </div></th>`).join('') + '</tr></thead><tbody>';
+  for (const f of FIELDS) {
+    h += `<tr><td><b>${f.label}</b><br><span class="where">${f.where}</span></td>`;
+    companies.forEach((c, i) => {
+      const v = c[f.key];
+      h += f.text
+        ? `<td><input data-i="${i}" data-k="${f.key}" value="${esc(v)}" placeholder="e.g. 100 110 125"></td>`
+        : `<td><input type="number" step="any" data-i="${i}" data-k="${f.key}" value="${v ?? ''}"></td>`;
+    });
+    h += '</tr>';
+  }
+  t.innerHTML = h + '</tbody>';
+}
+
+/* ---------------- Events ---------------- */
+document.getElementById('inputs').addEventListener('input', e => {
+  const el = e.target, i = el.dataset.i, k = el.dataset.k;
+  if (i == null || !k) return;
+  const f = FIELDS.find(x => x.key === k);
+  if (k === 'name' || (f && f.text)) companies[i][k] = el.value;
+  else companies[i][k] = el.value === '' || !isFinite(parseFloat(el.value)) ? null : parseFloat(el.value);
+  save(); render();
+});
+document.getElementById('inputs').addEventListener('click', e => {
+  const b = e.target.closest('[data-remove]');
+  if (!b) return;
+  const i = +b.dataset.remove;
+  if (!confirm(`Remove "${companies[i].name}"?`)) return;
+  companies.splice(i, 1); save(); renderInputs(); render();
+});
+document.getElementById('add').onclick = () => {
+  companies.push(blank(companies.length + 1)); save(); renderInputs(); render();
+  const inputs = document.querySelectorAll(`#inputs input[data-i="${companies.length - 1}"]`);
+  if (inputs[0]) { inputs[0].focus(); inputs[0].select(); }
+};
+document.getElementById('examples').onclick = () => {
+  companies = companies.filter(c => !c.name.startsWith('Example:')).concat(structuredClone(EXAMPLES));
+  save(); renderInputs(); render();
+};
+document.getElementById('clear').onclick = () => {
+  if (!confirm('Remove all companies?')) return;
+  companies = []; save(); renderInputs(); render();
+};
+document.getElementById('export').onclick = () => {
+  const blob = new Blob([JSON.stringify({ companies, settings }, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = 'buffett-checker-data.json'; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+document.getElementById('import').onchange = async e => {
+  const file = e.target.files[0]; if (!file) return;
+  try {
+    const d = JSON.parse(await file.text());
+    if (!Array.isArray(d.companies)) throw new Error('missing "companies"');
+    companies = d.companies.map(c => { const b = blank(0); for (const k in b) if (k in c) b[k] = c[k]; return b; });
+    if (d.settings) Object.assign(settings, d.settings);
+    save(); syncSettings(); renderInputs(); render();
+  } catch (err) { alert('Could not import this file: ' + err.message); }
+  e.target.value = '';
+};
+
+const toggleKpi = el => {
+  const id = el.dataset.kpi;
+  openExplain.has(id) ? openExplain.delete(id) : openExplain.add(id);
+  render();
+};
+document.getElementById('results').addEventListener('click', e => {
+  const n = e.target.closest('.kpi-name'); if (n) toggleKpi(n);
+});
+document.getElementById('results').addEventListener('keydown', e => {
+  const n = e.target.closest('.kpi-name');
+  if (n && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggleKpi(n); }
+});
+
+/* Tooltip (hover, focus or tap) */
+const tip = document.getElementById('tip');
+function showTip(cell, x, y) {
+  tip.innerHTML = cell.dataset.tip;
+  tip.style.opacity = 1;
+  const w = tip.offsetWidth, hgt = tip.offsetHeight;
+  tip.style.left = Math.min(x + 14, innerWidth - w - 8) + 'px';
+  tip.style.top = (y + 16 + hgt > innerHeight ? y - hgt - 12 : y + 16) + 'px';
+}
+const hideTip = () => { tip.style.opacity = 0; };
+const res = document.getElementById('results');
+res.addEventListener('mousemove', e => { const c = e.target.closest('[data-tip]'); c ? showTip(c, e.clientX, e.clientY) : hideTip(); });
+res.addEventListener('mouseleave', hideTip);
+res.addEventListener('focusin', e => { const c = e.target.closest('[data-tip]'); if (c) { const b = c.getBoundingClientRect(); showTip(c, b.left, b.bottom - 10); } });
+res.addEventListener('focusout', hideTip);
+addEventListener('scroll', hideTip, { passive: true });
+
+/* Settings */
+const SET_IDS = { rate: 's-rate', defg: 's-defg', maxg: 's-maxg', tg: 's-tg' };
+function syncSettings() { for (const k in SET_IDS) document.getElementById(SET_IDS[k]).value = settings[k]; }
+for (const k in SET_IDS) document.getElementById(SET_IDS[k]).addEventListener('input', e => {
+  const v = parseFloat(e.target.value);
+  if (isFinite(v)) { settings[k] = v; save(); render(); }
+});
+
+load(); syncSettings(); renderInputs(); render();
+</script>
+</body>
+</html>
