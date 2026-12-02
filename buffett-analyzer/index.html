@@ -169,9 +169,10 @@
   <div class="toolbar">
     <button class="primary" id="add">+ Add company</button>
     <button id="examples">Load example companies</button>
-    <button id="export">Export data (JSON)</button>
+    <button id="export">Copy data (JSON)</button>
     <label class="btn">Import data<input type="file" id="import" accept=".json,application/json" hidden></label>
     <button id="clear">Remove all</button>
+    <span id="msg" role="status" style="font-size:14px;color:var(--text-2)"></span>
   </div>
   <div class="scroll"><table id="inputs" class="inputs"></table></div>
 
@@ -591,8 +592,10 @@ document.getElementById('inputs').addEventListener('click', e => {
   const b = e.target.closest('[data-remove]');
   if (!b) return;
   const i = +b.dataset.remove;
-  if (!confirm(`Remove "${companies[i].name}"?`)) return;
+  const before = structuredClone(companies);
+  const name = companies[i].name;
   companies.splice(i, 1); save(); renderInputs(); render();
+  offerUndo(`Removed “${name}”.`, before);
 });
 document.getElementById('add').onclick = () => {
   companies.push(blank(companies.length + 1)); save(); renderInputs(); render();
@@ -604,14 +607,22 @@ document.getElementById('examples').onclick = () => {
   save(); renderInputs(); render();
 };
 document.getElementById('clear').onclick = () => {
-  if (!confirm('Remove all companies?')) return;
+  const before = structuredClone(companies);
   companies = []; save(); renderInputs(); render();
+  offerUndo('Removed all companies.', before);
 };
-document.getElementById('export').onclick = () => {
-  const blob = new Blob([JSON.stringify({ companies, settings }, null, 2)], { type: 'application/json' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob); a.download = 'buffett-checker-data.json'; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+const msgEl = document.getElementById('msg');
+function say(text) { msgEl.textContent = text; }
+function offerUndo(text, before) {
+  msgEl.textContent = text + ' ';
+  const u = document.createElement('button'); u.textContent = 'Undo';
+  u.onclick = () => { companies = before; save(); renderInputs(); render(); say('Restored.'); };
+  msgEl.appendChild(u);
+}
+document.getElementById('export').onclick = async () => {
+  const text = JSON.stringify({ companies, settings }, null, 2);
+  try { await navigator.clipboard.writeText(text); say('Data copied. Paste it into a text file and save it as .json to keep a backup.'); }
+  catch (e) { say('Copying is not allowed here.'); }
 };
 document.getElementById('import').onchange = async e => {
   const file = e.target.files[0]; if (!file) return;
@@ -621,7 +632,8 @@ document.getElementById('import').onchange = async e => {
     companies = d.companies.map(c => { const b = blank(0); for (const k in b) if (k in c) b[k] = c[k]; return b; });
     if (d.settings) Object.assign(settings, d.settings);
     save(); syncSettings(); renderInputs(); render();
-  } catch (err) { alert('Could not import this file: ' + err.message); }
+  } catch (err) { say('Could not import this file: ' + err.message); return; }
+  say('Data imported.');
   e.target.value = '';
 };
 
